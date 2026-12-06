@@ -19,13 +19,14 @@
       --text: #1f2937;
       --muted: #6b7280;
     }
-    * { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.55;
+      overflow-x: hidden;
     }
     .container {
       max-width: 780px;
@@ -36,6 +37,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
       background: var(--navy);
       color: #fff;
       padding: 16px 22px;
@@ -78,6 +81,7 @@
     label.block { display: block; font-weight: 600; margin-bottom: 6px; color: var(--navy); }
     select, textarea {
       width: 100%;
+      max-width: 100%;
       padding: 10px 12px;
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -95,7 +99,7 @@
       margin-bottom: 20px;
       cursor: pointer;
     }
-    .checkbox-row input { margin-top: 4px; transform: scale(1.15); }
+    .checkbox-row input { margin-top: 4px; transform: scale(1.15); flex-shrink: 0; }
     .btn {
       display: inline-flex;
       align-items: center;
@@ -138,8 +142,10 @@
       color: #475569;
       display: flex;
       justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
     }
-    .scenario-body { padding: 20px; }
+    .scenario-body { padding: 20px; overflow-wrap: anywhere; }
     .tag {
       display: inline-block;
       padding: 3px 9px;
@@ -161,22 +167,32 @@
       border-radius: 8px;
       cursor: pointer;
     }
+    .radio-option input { flex-shrink: 0; }
     .radio-option:hover { background: #f8fafc; }
     .likert-scale {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 6px;
       margin-top: 8px;
+      width: 100%;
     }
     .likert-item {
+      min-width: 0;
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 8px 4px;
+      padding: 8px 3px;
       text-align: center;
-      font-size: 0.82rem;
+      font-size: 0.78rem;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
       cursor: pointer;
     }
     .likert-item input { display: block; margin: 0 auto 4px; }
+    @media (max-width: 520px) {
+      .card { padding: 20px 16px; }
+      .likert-scale { gap: 4px; }
+      .likert-item { padding: 7px 2px; font-size: 0.72rem; }
+    }
     .hidden { display: none !important; }
     .status-box {
       padding: 16px;
@@ -788,65 +804,55 @@
     });
 
     document.getElementById("finishBtn").addEventListener("click", async () => {
-      const likertResponses = {};
+      const likertAnswers = {};
       for (const item of LIKERT_ITEMS) {
         const checked = document.querySelector(`input[name="${item.id}"]:checked`);
         if (!checked) {
-          alert("Lütfen tüm 1–5 değerlendirme maddelerini yanıtlayın.");
+          alert("Lütfen tüm Likert maddelerini yanıtlayın.");
           return;
         }
-        likertResponses[item.id] = parseInt(checked.value, 10);
+        likertAnswers[item.id] = parseInt(checked.value, 10);
       }
 
-      const durChecked = document.querySelector('input[name="durationFeel"]:checked');
-      if (!durChecked) {
-        alert("Lütfen 15 saniyelik bekleme süresine ilişkin seçeneği işaretleyin.");
+      const durationFeelEl = document.querySelector('input[name="durationFeel"]:checked');
+      if (!durationFeelEl) {
+        alert("Lütfen 15 saniyelik bekleme süresine ilişkin değerlendirmenizi seçin.");
         return;
       }
 
-      const resultPayload = {
-        consentGiven: true,
+      const payload = {
+        timestamp: new Date().toISOString(),
+        participantNumber: state.participantNumber,
         sessionCode: state.sessionCode,
-        participantSlot: state.participantNumber,
-        balancedOrder: state.order,
+        permutationIndex: state.permutationIndex + 1,
+        order: state.order.join(" -> "),
         scenarios: state.scenarioLogs,
-        usabilityAndEmotionLikert: likertResponses,
-        durationPerception: durChecked.value,
-        openFeedback: {
-          firstEmotion: document.getElementById("qEmotion").value.trim(),
-          keyTriggerElement: document.getElementById("qTrigger").value.trim(),
-          improvementIdea: document.getElementById("qImprove").value.trim()
-        },
-        completedAt: new Date().toISOString()
+        likert: likertAnswers,
+        durationFeel: durationFeelEl.value,
+        qEmotion: document.getElementById("qEmotion").value.trim(),
+        qTrigger: document.getElementById("qTrigger").value.trim(),
+        qImprove: document.getElementById("qImprove").value.trim()
       };
-
-      const finishBtn = document.getElementById("finishBtn");
-      finishBtn.disabled = true;
-      finishBtn.textContent = "Gönderiliyor...";
 
       document.getElementById("stepSurvey").classList.add("hidden");
       document.getElementById("stepComplete").classList.remove("hidden");
-      document.getElementById("finalSessionSummary").textContent = `Anonim Oturum Kodu: ${state.sessionCode}`;
 
       const statusBox = document.getElementById("submitStatusBox");
+      const summaryEl = document.getElementById("finalSessionSummary");
+      summaryEl.textContent = `Oturum kodunuz: ${state.sessionCode} • Sıra: ${payload.order}`;
 
-      if (!APPS_SCRIPT_URL || APPS_SCRIPT_URL.startsWith("BURAYA_")) {
+      try {
+        await fetch(APPS_SCRIPT_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        statusBox.className = "status-box status-ok";
+        statusBox.textContent = "Yanıtlarınız başarıyla kaydedildi. Değerli katkınız için teşekkür ederiz.";
+      } catch (_err) {
         statusBox.className = "status-box status-warn";
-        statusBox.textContent = "Henüz Apps Script URL'si tanımlanmamış. Lütfen yönetici ile iletişime geçin.";
-      } else {
-        try {
-          await fetch(APPS_SCRIPT_URL, {
-            method: "POST",
-            mode: "no-cors",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify(resultPayload)
-          });
-          statusBox.className = "status-box status-ok";
-          statusBox.textContent = "Yanıtlarınız başarıyla araştırma tablosuna iletildi. Bu sekmeyi güvenle kapatabilirsiniz.";
-        } catch (err) {
-          statusBox.className = "status-box status-warn";
-          statusBox.textContent = "Ağ bağlantısı sırasında bir sorun oluştu. Lütfen daha sonra tekrar deneyin.";
-        }
+        statusBox.textContent = "Bağlantı sırasında bir aksaklık oluştu; lütfen oturum kodunuzu not ederek araştırmacıya bildirin.";
       }
     });
   </script>
